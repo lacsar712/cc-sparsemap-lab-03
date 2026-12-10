@@ -52,6 +52,12 @@ def _denied(exc: PermissionError):
     return json_bytes({"error": str(exc)}, code) + (None, None, None)
 
 
+def _locked(exc):
+    """运行锁/版本冲突：语义上是冲突，不是普通 400 校验失败。"""
+    code = getattr(exc, "code", "locked")
+    return json_bytes({"error": str(exc), "code": code, "reason": str(exc)}, 409) + (None, None, None)
+
+
 def handle(method: str, path: str, body: dict | None, cookies: dict, headers: dict, path_params: dict | None = None):
     class R:
         pass
@@ -135,6 +141,35 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
         payload = body or {}
         return json_bytes(gate.run_probe(str(payload.get("text") or ""), str(payload.get("hex") or ""))) + (None, None, None)
 
+    # 对齐粒度热修通道：策略实时读库，不停服改完即生效；运行锁与版本争用在服务层硬拒。
+    if method == "GET" and path == "/api/alignment/policy":
+        try:
+            require_login(req)
+        except PermissionError as exc:
+            return _denied(exc)
+        from services import alignment_svc
+        return json_bytes(alignment_svc.policy_bundle()) + (None, None, None)
+    if method == "GET" and path == "/api/alignment/run-lock":
+        try:
+            require_login(req)
+        except PermissionError as exc:
+            return _denied(exc)
+        from services import alignment_svc
+        return json_bytes(alignment_svc.lock_state()) + (None, None, None)
+    if method == "POST" and path == "/api/alignment/change":
+        try:
+            user = require_write(req)
+        except PermissionError as exc:
+            return _denied(exc)
+        from services import alignment_svc
+        try:
+            res = alignment_svc.change_policy(body or {}, user["username"])
+        except alignment_svc.LockError as exc:
+            return _locked(exc)
+        except ValueError as exc:
+            return json_bytes({"error": str(exc)}, 400) + (None, None, None)
+        return json_bytes({"policy": res}) + (None, None, None)
+
     if path.startswith("/api/map/") and method == "POST":
         try:
             require_login(req)
@@ -212,8 +247,13 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
             svc = import_module("services." + modname)
             try:
                 item = svc.create_item(body or {}, user["username"])
-            except ValueError as exc:
-                return json_bytes({"error": str(exc)}, 400) + (None, None, None)
+            except Exception as exc:
+                from services import alignment_svc
+                if isinstance(exc, alignment_svc.LockError):
+                    return _locked(exc)
+                if isinstance(exc, ValueError):
+                    return json_bytes({"error": str(exc)}, 400) + (None, None, None)
+                raise
             return json_bytes({"item": item}) + (None, None, None)
         if path.startswith(base + "/") and path.endswith("/status") and method == "POST":
             try:
@@ -228,8 +268,13 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
             svc = import_module("services." + modname)
             try:
                 item = svc.update_status(item_id, str((body or {}).get("status") or ""), user["username"])
-            except ValueError as exc:
-                return json_bytes({"error": str(exc)}, 400) + (None, None, None)
+            except Exception as exc:
+                from services import alignment_svc
+                if isinstance(exc, alignment_svc.LockError):
+                    return _locked(exc)
+                if isinstance(exc, ValueError):
+                    return json_bytes({"error": str(exc)}, 400) + (None, None, None)
+                raise
             return json_bytes({"item": item}) + (None, None, None)
 
     return 404, b"not found", "text/plain", None, None, None

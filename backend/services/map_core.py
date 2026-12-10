@@ -425,7 +425,7 @@ def pin_digest(extents: list[dict]) -> str:
     return f"{zlib.crc32(blob) & 0xFFFFFFFF:08x}"
 
 
-def parse_journal_line(line: str) -> dict[str, Any]:
+def parse_journal_line(line: str, *, extent_grain: int = EXTENT_GRAIN, punch_grain: int = PUNCH_GRAIN) -> dict[str, Any]:
     text = (line or "").strip()
     if not text:
         return _fail("日志行为空")
@@ -452,7 +452,7 @@ def parse_journal_line(line: str) -> dict[str, Any]:
         return _fail("起始LBA为负")
     if ln <= 0:
         return _fail("长度须大于零")
-    grain = PUNCH_GRAIN if op == "punch" else EXTENT_GRAIN
+    grain = punch_grain if op == "punch" else extent_grain
     if not aligned(s, grain) or not aligned(ln, grain):
         word = "打洞未按粒度对齐" if op == "punch" else "区段未按粒度对齐"
         return _fail(word)

@@ -1,7 +1,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-ALLOWED = {'volume_book': ['草稿', '已登记', '阻断'], 'extent_alloc': ['草稿', '已分配', '未对齐', '越界', '重叠', '阻断'], 'punch_hole': ['草稿', '已打洞', '未对齐', '越界', '阻断'], 'extent_journal': ['草稿', '已提交', '阻断'], 'scrub_scan': ['草稿', '待扫描', '校验通过', '校验不符', '阻断'], 'snap_pin': ['草稿', '已钉住', '阻断'], 'promote_sign': ['草稿', '待放行', '已升正', '阻断']}
+ALLOWED = {'volume_book': ['草稿', '已登记', '阻断'], 'extent_alloc': ['草稿', '已分配', '未对齐', '越界', '重叠', '阻断'], 'punch_hole': ['草稿', '运行中', '已打洞', '未对齐', '越界', '阻断'], 'extent_journal': ['草稿', '已提交', '阻断'], 'scrub_scan': ['草稿', '待扫描', '校验通过', '校验不符', '阻断'], 'snap_pin': ['草稿', '已钉住', '阻断'], 'promote_sign': ['草稿', '待放行', '已升正', '阻断']}
+
+# 打洞运行态：任一打洞记录处于该状态即构成 PUN-RUN 运行锁，
+# 运行锁期间对齐粒度策略只读，停机重启后状态仍在库里，闸门继续生效。
+PUNCH_RUNNING = "运行中"
+PUNCH_TERMINAL = {"已打洞", "未对齐", "越界", "阻断"}
+GRAIN_MIN = 1
+GRAIN_MAX = 65536
 
 
 def validate_status(table: str, status: str) -> None:

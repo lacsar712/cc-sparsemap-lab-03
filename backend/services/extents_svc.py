@@ -9,8 +9,10 @@ from db import audit, connect, now_iso
 from services.policy import validate_status
 
 def domain_guard(data: dict[str, Any]) -> dict[str, Any]:
-    """新区段必须落在卷内、按粒度对齐，并且不与同卷已有区段重叠。"""
+    """新区段必须落在卷内、按正式粒度对齐，并且不与同卷已有区段重叠。"""
+    from services import alignment_svc
     from services.map_core import ranges_overlap, validate_lba_range
+    grain = alignment_svc.extent_grain()
     vol_code = str(data.get("vol_code") or "")
     with connect() as conn:
         vol = conn.execute(
@@ -23,7 +25,7 @@ def domain_guard(data: dict[str, Any]) -> dict[str, Any]:
         ).fetchall()
     if not vol:
         raise ValueError("卷册不存在")
-    res = validate_lba_range(data.get("start_lba"), data.get("length_sec"), vol["capacity_lba"])
+    res = validate_lba_range(data.get("start_lba"), data.get("length_sec"), vol["capacity_lba"], grain=grain)
     if not res.get("ok"):
         raise ValueError(str(res.get("reason") or "区段无效"))
     for row in rows:
@@ -106,6 +108,7 @@ def summarize() -> dict[str, Any]:
 
 
 def page_bundle() -> dict[str, Any]:
+    from services import alignment_svc
     return {
         "service": "extents_svc",
         "title": "区段分配",
@@ -114,6 +117,7 @@ def page_bundle() -> dict[str, Any]:
         "check_one": check_one(),
         "note": "区段分配负责本页写口，跨页是否可升正由映射门汇总。",
         "key_field": "ext_code",
+        "alignment_policy": alignment_svc.policy_bundle(),
     }
 
 def ext_check_01() -> str:

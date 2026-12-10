@@ -9,8 +9,10 @@ from db import audit, connect, now_iso
 from services.policy import validate_status
 
 def domain_guard(data: dict[str, Any]) -> dict[str, Any]:
-    """打洞起点和长度都要按 8 扇区对齐，并且整段落在宿主区段里面。"""
+    """打洞起点和长度都要按正式打洞粒度对齐，并且整段落在宿主区段里面。"""
+    from services import alignment_svc
     from services.map_core import validate_punch
+    grain = alignment_svc.punch_grain()
     ext_code = str(data.get("ext_code") or "")
     with connect() as conn:
         ext = conn.execute(
@@ -19,7 +21,13 @@ def domain_guard(data: dict[str, Any]) -> dict[str, Any]:
         ).fetchone()
     if not ext:
         raise ValueError("区段不存在")
-    res = validate_punch(data.get("hole_lba"), data.get("hole_len"), ext["start_lba"], ext["length_sec"])
+    res = validate_punch(
+        data.get("hole_lba"),
+        data.get("hole_len"),
+        ext["start_lba"],
+        ext["length_sec"],
+        grain=grain,
+    )
     if not res.get("ok"):
         raise ValueError(str(res.get("reason") or "打洞无效"))
     data["hole_lba"] = float(res["start"])
@@ -73,20 +81,39 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
 def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     if not status:
         raise ValueError("状态不能为空")
-    validate_status("punch_hole", status)
+    from services import alignment_svc
+    from services.policy import PUNCH_RUNNING
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    alignment_svc.validate_punch_status_transition(str(old.get("status") or ""), status)
     with connect() as conn:
-        conn.execute(
-            "UPDATE punch_hole SET status=?, updated_at=? WHERE id=?",
-            (status, now_iso(), item_id),
-        )
+        if status == PUNCH_RUNNING:
+            # 同一时刻允许多条打洞并行推进，但同一条记录不能重复置运行位
+            cur = conn.execute(
+                "UPDATE punch_hole SET status=?, updated_at=? WHERE id=? AND status<>?",
+                (status, now_iso(), item_id, PUNCH_RUNNING),
+            )
+            if cur.rowcount == 0:
+                raise ValueError("打洞已在运行中，禁止重复置位")
+        else:
+            conn.execute(
+                "UPDATE punch_hole SET status=?, updated_at=? WHERE id=?",
+                (status, now_iso(), item_id),
+            )
+    # 事务已提交，再同步运行锁持锁人标签（独立连接，避免写锁互撞）
+    alignment_svc.touch_lock_holder(actor)
     audit("punch_hole", item_id, "status", str(old.get("status")) + " -> " + status, actor)
     item = get_item(item_id)
     if not item:
         raise ValueError("记录不存在")
     return item
+
+
+def run_lock() -> dict[str, Any]:
+    """打洞详情页运行锁视图（含冻结粒度与进度口径）。"""
+    from services import alignment_svc
+    return alignment_svc.punch_run_view()
 
 
 def summarize() -> dict[str, Any]:
@@ -107,6 +134,7 @@ def page_bundle() -> dict[str, Any]:
         "check_one": check_one(),
         "note": "打洞回收负责本页写口，跨页是否可升正由映射门汇总。",
         "key_field": "punch_code",
+        "run_lock": run_lock(),
     }
 
 def pun_check_01() -> str:

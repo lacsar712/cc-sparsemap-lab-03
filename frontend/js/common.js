@@ -33,9 +33,36 @@ window.SM = {
     const s = String(st || "");
     const bad = ["未对齐", "越界", "重叠", "校验不符", "阻断", "失败"];
     const good = ["已登记", "已分配", "已打洞", "已提交", "校验通过", "已钉住", "已升正"];
+    if (s.indexOf("运行中") >= 0 || s.indexOf("PUN-RUN") >= 0) return "<span class='chip run'>" + s + "</span>";
     if (bad.some((x) => s.indexOf(x) >= 0)) return "<span class='chip warn'>" + s + "</span>";
     if (good.some((x) => s.indexOf(x) >= 0)) return "<span class='chip ok'>" + s + "</span>";
     return "<span class='chip'>" + s + "</span>";
+  },
+  async runLock() {
+    try { return await this.get("/api/alignment/run-lock"); }
+    catch (e) { return { locked: false, status: "未知", run_code: "", running_count: 0, lock_reason: "" }; }
+  },
+  renderLockBanner(el, lock, opts) {
+    if (!el || !lock) return;
+    opts = opts || {};
+    const locked = !!lock.locked;
+    const head = locked
+      ? (opts.lockedHead || ("运行锁 " + (lock.run_code || "PUN-RUN") + " · 粒度冻结"))
+      : (opts.openHead || "运行未占用 · 可按流程推进");
+    const grainLine = "正式粒度 区段 " + (lock.frozen_extent_grain ?? "-")
+      + " / 打洞 " + (lock.frozen_punch_grain ?? "-") + " 扇区（rev " + (lock.revision ?? 0) + "）";
+    const reason = locked
+      ? (lock.lock_reason || "打洞流水仍在推进，闭洞前禁止改参")
+      : (opts.openReason || "当前没有运行中的打洞，写口按正式粒度放行");
+    el.className = "lock-banner " + (locked ? "locked" : "open");
+    el.innerHTML = "<strong>" + head + "</strong>"
+      + "<span class='reason'>" + reason + "</span>"
+      + "<span class='reason'>" + grainLine + "</span>";
+  },
+  renderMeter(el, pct, blocked) {
+    if (!el) return;
+    el.className = "meter" + (blocked ? " blocked" : "");
+    el.innerHTML = "<span style='width:" + Math.max(0, Math.min(100, Number(pct) || 0)) + "%'></span>";
   },
   cell(key, value) {
     if (key === "status") return this.chipForStatus(value);

@@ -118,6 +118,16 @@ CREATE TABLE IF NOT EXISTS audit_log(
   actor TEXT,
   created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS alignment_policy(
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  extent_grain INTEGER NOT NULL,
+  punch_grain INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  locked_by TEXT,
+  updated_at TEXT,
+  updated_by TEXT,
+  created_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_extent_vol ON extent_alloc(vol_code);
 CREATE INDEX IF NOT EXISTS idx_punch_ext ON punch_hole(ext_code);
 CREATE INDEX IF NOT EXISTS idx_journal_vol ON extent_journal(vol_code);

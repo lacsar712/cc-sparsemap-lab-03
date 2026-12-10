@@ -9,9 +9,19 @@ from db import audit, connect, now_iso
 from services.policy import validate_status
 
 def domain_guard(data: dict[str, Any]) -> dict[str, Any]:
-    """日志行要能解析成 alloc、punch 或 pin，且与操作种类、卷容量一致。"""
+    """日志行要能解析成 alloc、punch 或 pin，且与操作种类、卷容量一致。
+
+    对齐口径跟随正式粒度策略：活跑中若有人偷改抽屉里的影子粒度，
+    这里依旧按库里的正式刻度校验，页面不会刷出可提交假绿。
+    """
+    from services import alignment_svc
     from services.map_core import parse_journal_line, validate_lba_range
-    parsed = parse_journal_line(str(data.get("payload_line") or ""))
+    grains = alignment_svc.current_grains()
+    parsed = parse_journal_line(
+        str(data.get("payload_line") or ""),
+        extent_grain=grains["extent_grain"],
+        punch_grain=grains["punch_grain"],
+    )
     if not parsed.get("ok"):
         raise ValueError(str(parsed.get("reason") or "日志行无效"))
     kind = str(data.get("op_kind") or "").strip().lower()
@@ -28,10 +38,18 @@ def domain_guard(data: dict[str, Any]) -> dict[str, Any]:
         ).fetchone()
     if not vol:
         raise ValueError("卷册不存在")
-    res = validate_lba_range(parsed["start"], parsed["length"], vol["capacity_lba"])
+    res = validate_lba_range(parsed["start"], parsed["length"], vol["capacity_lba"], grain=grains["extent_grain"])
     if not res.get("ok"):
         raise ValueError(str(res.get("reason") or "日志区间无效"))
     return data
+
+
+def _assert_commit_allowed(status: str) -> None:
+    """已提交是绿灯口径。PUN-RUN 活跑期间禁止亮绿灯，草稿照写。"""
+    if str(status or "") != "已提交":
+        return
+    from services import alignment_svc
+    alignment_svc.assert_not_running("区段日志提交")
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -50,6 +68,7 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     data = dict(payload or {})
     data.setdefault("status", "草稿")
     data.setdefault("note", "")
+    _assert_commit_allowed(str(data.get("status") or ""))
     data = domain_guard(data)
     validate_status("extent_journal", str(data.get("status") or ""))
     for key in ['jrn_code', 'vol_code', 'op_kind', 'payload_line']:
@@ -81,6 +100,7 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     if not status:
         raise ValueError("状态不能为空")
     validate_status("extent_journal", status)
+    _assert_commit_allowed(status)
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
@@ -105,7 +125,48 @@ def summarize() -> dict[str, Any]:
     return {"title": "区段日志提交", "total": len(rows), "by_status": by, "table": "extent_journal"}
 
 
+def commit_card() -> dict[str, Any]:
+    """日志提交进度卡片：口径与打洞流水、冻结粒度严格同账。
+
+    活跑未结束：可提交绿灯不亮，只给粒度冻结拒因；
+    闭洞之后：才允许呈现可推进绿灯。两种页态互斥，只留一副。
+    """
+    from services import alignment_svc
+    state = alignment_svc.lock_state()
+    locked = bool(state["locked"])
+    committed = sum(1 for row in list_items(500) if str(row.get("status") or "") == "已提交")
+    card = {
+        "locked": locked,
+        "run_code": state["run_code"],
+        "progress_pct": state["progress_pct"],
+        "closed_punches": state["closed_punches"],
+        "total_punches": state["total_punches"],
+        "frozen_extent_grain": state["frozen_extent_grain"],
+        "frozen_punch_grain": state["frozen_punch_grain"],
+        "committed_journals": committed,
+    }
+    if locked:
+        card.update(
+            light="blocked",
+            light_text="禁止提交",
+            can_commit=False,
+            reason=state["lock_reason"] + "；当前按冻结粒度 "
+            + str(state["frozen_extent_grain"]) + "/" + str(state["frozen_punch_grain"])
+            + " 扇区校口径，活改影子粒度不认账",
+        )
+    else:
+        card.update(
+            light="go",
+            light_text="可提交",
+            can_commit=True,
+            reason="打洞流水已闭洞，正式粒度 " + str(state["frozen_extent_grain"])
+            + "/" + str(state["frozen_punch_grain"]) + " 扇区，可按现口径推进日志提交",
+        )
+    return card
+
+
 def page_bundle() -> dict[str, Any]:
+    from services import alignment_svc
     return {
         "service": "journals_svc",
         "title": "区段日志提交",
@@ -114,6 +175,8 @@ def page_bundle() -> dict[str, Any]:
         "check_one": check_one(),
         "note": "区段日志提交负责本页写口，跨页是否可升正由映射门汇总。",
         "key_field": "jrn_code",
+        "run_lock": alignment_svc.lock_state(),
+        "commit_card": commit_card(),
     }
 
 def jrn_check_01() -> str:

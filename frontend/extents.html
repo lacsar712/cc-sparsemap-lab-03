@@ -24,6 +24,20 @@
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+    <section class="card grain-drawer">
+      <h2>对齐粒度策略</h2>
+      <div id="grain-lock-banner" class="lock-banner">加载策略…</div>
+      <form id="grain-form" class="grid-form" data-write-only>
+        <fieldset id="grain-fieldset">
+          <legend>正式对齐边值（全台唯一口径）</legend>
+          <label>区段对齐粒度（扇区）<input name="extent_grain" id="grain-extent" type="number" min="1" max="65536" required /></label>
+          <label>打洞对齐粒度（扇区）<input name="punch_grain" id="grain-punch" type="number" min="1" max="65536" required /></label>
+          <p class="frozen-note" id="grain-frozen-note"></p>
+          <p class="rev-note">当前正式版本 <strong id="grain-rev">0</strong>，提交时按该版本做争用校验；另一终端先改成功后，本终端旧版本提交会被拒绝。</p>
+          <button type="submit" id="btn-grain-save">改写正式粒度</button>
+        </fieldset>
+      </form>
+    </section>
     <section class="card">
       <div class="card-head"><h2>在册数据</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>

@@ -25,8 +25,15 @@
     </header>
     <div id="flash-bar" class="flash hidden"></div>
     <section class="card">
+      <h2>打洞运行锁</h2>
+      <div id="run-lock-banner" class="lock-banner">加载运行锁…</div>
+      <div class="meter" id="run-meter"></div>
+      <p id="run-meter-text" class="muted"></p>
+    </section>
+    <section class="card">
       <div class="card-head"><h2>在册数据</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>
+      <p class="muted">行内按钮：把打洞置为「运行中」即挂上 PUN-RUN 运行锁；收口（已打洞等终态）后运行锁才解除。</p>
     </section>
     <section class="card">
       <h2>写入本工序</h2>
@@ -35,7 +42,7 @@
 <label>区段编号<input name='ext_code' type='text' required /></label>
 <label>打洞起点<input name='hole_lba' type='number' required /></label>
 <label>打洞长度<input name='hole_len' type='number' required /></label>
-<label>当前状态<select name='status'><option>草稿</option><option>已打洞</option><option>未对齐</option><option>越界</option><option>阻断</option></select></label>
+<label>当前状态<select name='status'><option>草稿</option><option>运行中</option><option>已打洞</option><option>未对齐</option><option>越界</option><option>阻断</option></select></label>
 <label>备注<input name='note' type='text'  /></label>
         <button type="submit" data-write-only>提交写入</button>
       </form>
